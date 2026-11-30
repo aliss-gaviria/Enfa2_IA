@@ -1,0 +1,68 @@
+name: CI/CD
+
+# Se dispara al guardar cambios en main (incluye ediciones hechas desde la web de GitHub,
+# que se materializan como un push) y permite relanzarlo a mano desde la pestaña Actions.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Permisos mínimos por defecto: solo lectura del repositorio.
+# Cada job amplía lo que necesita y nada más.
+permissions:
+  contents: read
+
+# Evita despliegues simultáneos sobre Pages sin cancelar el que ya está en curso.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    name: CI
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar el repositorio
+        uses: actions/checkout@v7
+
+      - name: Configurar Node.js LTS
+        uses: actions/setup-node@v7
+        with:
+          # LTS actual (>= 22.12), compatible con Vite 8 y Vitest 5.
+          node-version: lts/*
+          cache: npm
+
+      - name: Instalar dependencias desde el lockfile
+        run: npm ci
+
+      - name: Ejecutar pruebas
+        run: npm test
+
+      # Comprobación de tipos: no aplica. El proyecto es JavaScript puro
+      # (sin TypeScript ni tsconfig.json), así que no hay paso de `tsc`.
+
+      - name: Compilar
+        run: npm run build
+
+      # Empaqueta dist/ como artefacto oficial de Pages para que CD lo publique.
+      - name: Empaquetar dist/ para Pages
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  cd:
+    name: CD
+    # Solo se ejecuta si CI terminó correctamente.
+    needs: ci
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    # Permisos mínimos para publicar en Pages con OIDC.
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - name: Publicar en GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
